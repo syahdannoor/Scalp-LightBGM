@@ -43,6 +43,8 @@ input int    InpH1_vol_reg  = 50;    // H1 vol regime period (unused in current 
 input int    InpVol_per     = 5;     // Short-term vol proxy period (feature 29)
 input int    InpVol_reg     = 20;    // M15 vol regime period (feature 30)
 input int    InpCommentPosition = 0;  // 0=RIGHT_UPPER, 1=RIGHT_LOWER, 2=LEFT_UPPER, 3=LEFT_LOWER
+input bool   InpEnableNotif   = true;  // Send MT5 Alert (push to mobile app) when conf >= gate
+input bool   InpNotifOnNewBar = true;  // true = alert only once per new M15 bar; false = every tick
 
 //+------------------------------------------------------------------+
 // MODEL CONSTANTS — set by gen_mql5.py from the LightGBM model
@@ -4115,6 +4117,26 @@ int OnCalculate(const int rates_total,
    buf_sell[last] = (pred == "SELL" && trade_ok) ? price_close[last] * 1.002 : EMPTY_VALUE;
    buf_prob[last] = prob * 100.0;
    buf_conf[last] = conf * 100.0;
+
+   // --- Push notification (MT5 Alert -> mobile app) when conf >= gate ---
+   if(InpEnableNotif && trade_ok)
+   {
+      static datetime s_lastNotifBar = 0;
+      datetime curBar = iTime(_Symbol, PERIOD_M15, 0);
+      bool fire = !InpNotifOnNewBar || (curBar != s_lastNotifBar);
+      if(fire)
+      {
+         s_lastNotifBar = curBar;
+         string notif = "";
+         StringConcatenate(notif, "ScalpLGBM ", pred, " ",
+                           DoubleToString(conf*100.0, 0), "% (gate ",
+                           DoubleToString(InpConfidence*100.0, 0), "%) | ",
+                           _Symbol, " ", DoubleToString(mc[m15_idx], 2),
+                           " SL ", DoubleToString((pred=="BUY") ? mc[m15_idx]-atr*InpSL_ATR : mc[m15_idx]+atr*InpSL_ATR, 2),
+                           " TP ", DoubleToString((pred=="BUY") ? mc[m15_idx]+atr*InpSL_ATR*InpTP_RR : mc[m15_idx]-atr*InpSL_ATR*InpTP_RR, 2));
+         Alert(notif);
+      }
+   }
    
    // --- SL/TP based on ATR ---
    double sl_dist = atr * InpSL_ATR;
