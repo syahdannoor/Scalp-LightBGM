@@ -1,0 +1,129 @@
+# Scalp LightBGM
+
+XAUUSD scalping indicator untuk **MetaTrader 5** — model LightGBM binary classifier (BUY vs SELL) yang **dijalankan native di MT5**, tanpa Python, tanpa proses eksternal.
+
+Model dilatih di Python (`scalp_lgbm.py --train`), lalu otomatis di-regenerasi ke MQL5 lewat `gen_mql5.py` setelah setiap retrain.
+
+## Fitur
+
+- **LightGBM native di MT5** — 181 decision tree embedded langsung di file `.mq5`. Tidak perlu runtime Python, tidak perlu koneksi eksternal. Eksekusi instan di chart.
+- **41 fitur multi-timeframe** — dihitung dari data `PERIOD_M15` + `PERIOD_H1`: price action, momentum (RSI/MACD/Stochastic), Bollinger, Keltner, squeeze, EMA, Supertrend, SMC (Break of Structure + Fair Value Gap), vol regime, time-of-day, dan H1 context.
+- **Signal BUY / SELL** — arrow (warna biru = BUY, merah = SELL) digambar di bar terakhir hanya jika confidence ≥ threshold.
+- **SL / TP otomatis berbasis ATR** — SL = `ATR × InpSL_ATR`, TP = `SL × InpTP_RR`.
+- **Dashboard panel** — key-value panel di pojok chart menampilkan: model, filter gate, signal (Buy/Sell/Wait_Buy/Wait_Sell), entry, TP, SL, confidence, Supertrend, posisi aktif di akun + lot.
+- **Confidence gating** — `InpConfidence` default 0.70. Jika confidence di bawah itu, signal jadi `Wait_Buy` / `Wait_Sell` (tidak ada arrow).
+- **Full user input** — semua parameter (lookback, confidence, SL/TP ATR, periode RSI/BB/KC/Supertrend, posisi panel, warna) bisa diubah via indicator properties.
+
+## Cara Kerja
+
+Setiap tick & setiap bar baru, `OnCalculate` melakukan:
+
+1. **Copy data** — `CopyOpen/High/Low/Close` dari `PERIOD_M15` (default 400 bar) dan `PERIOD_H1` (default 600 bar).
+2. **Hitung 41 fitur** (`ComputeFeatures` + `FillTimeFeatures`) pada bar M15 terakhir + bar H1 terakhir.
+3. **Tree prediction** (`TreePredict`) — feed vektor 41 fitur ke 181 tree. Setiap tree: mulai dari root, bandingkan fitur vs threshold, turun ke anak kiri/kanan, sampai leaf → ambil leaf value. Semua leaf value di-sum.
+4. **Sigmoid** — `Sigmoid(sum)` → `P(BUY)` di `[0,1]`.
+5. **Confidence** — `max(P, 1-P)`.
+6. **ATR untuk SL/TP** — Wilder ATR(14) dari M15. SL jarak = `ATR × InpSL_ATR`, TP = `SL × InpTP_RR`.
+7. **Gambar signal** — jika confidence ≥ threshold → arrow BUY/SELL + entry/TP/SL di panel. Kalau tidak → status `Wait_Buy`/`Wait_Sell`.
+8. **Update dashboard panel** — key-value panel di-render ke chart.
+
+## Logika / Model
+
+### Fitur (41 dimensi)
+
+| # | Fitur | Definisi |
+|---|-------|----------|
+| 0–3 | `ret_1/3/5/10` | Return close vs close N bar lalu |
+| 4–7 | `range/body/wick_up/wick_dn` | Bar anatomy sebagai % dari close |
+| 8 | `rsi14` | RSI(14) 0–100 (SMA gain/loss) |
+| 9–11 | `macd/macd_sig/macd_hist` | MACD EMA12−EMA26, signal EMA9, histogram |
+| 12–13 | `stoch5/stoch5_d` | Stochastic %K(5) / %D(3) |
+| 14–15 | `bb_pos/bb_width` | Bollinger %B(20) + width proxy |
+| 16–18 | `kc_pos/sqz_on/sqz_mom` | Keltner position + squeeze (BB in KC ±1.5) |
+| 19–21 | `ema9/ema21/ema_cross` | EMA9, EMA21, selisihnya (trend M15) |
+| 22–24 | `st_dir/st_up_dist/st_dn_dist` | Supertrend(10, 3.0) direction + jarak band |
+| 25–26 | `bos_up/bos_dn` | SMC: close > 3-bar high / < 3-bar low |
+| 27–28 | `fvg_up/fvg_dn` | SMC: Fair Value Gap (2-bar gap) |
+| 29–30 | `vol_short/vol_regime` | Avg range(5) + ratio vs avg range(20) |
+| 31–32 | `hour_sin/hour_cos` | Time-of-day encoding |
+| 33–34 | `london_ny/asia_session` | Session flags (13–18h / 0–7h) |
+| 35 | `h1_ret` | H1 1-bar return |
+| 36 | `h1_ema_cross` | H1 EMA9−EMA21 |
+| 37 | `h1_atr` | H1 ATR(14)/close |
+| 38 | `h1_st_dir` | H1 Supertrend direction |
+| 39 | `h1_bb_pos` | H1 Bollinger %B |
+| 40 | `h1_vol_regime` | H1 ATR / mean ATR(50) |
+
+Fitur di-sanitasi: `fillna(0).clip(-100, 100)` untuk NaN guard.
+
+### Prediksi
+
+```
+raw = Σ (leaf_value dari tiap tree)   # 181 tree
+P(BUY) = Sigmoid(raw)
+confidence = max(P(BUY), 1 − P(BUY))
+```
+
+- Jika `confidence ≥ InpConfidence` → signal aktif (BUY/SELL) + arrow + SL/TP.
+- Jika `confidence < InpConfidence` → `Wait_Buy` / `Wait_Sell` (direction known tapi belum confident).
+
+### Tree data
+
+Setiap tree disimpan sebagai array zero-padded ke `N_MAX=16`:
+
+- `T<n>_feat[i]` — index fitur untuk internal node i
+- `T<n>_thr[i]` — split threshold (value ≤ threshold → kiri)
+- `T<n>_lc[i]` / `T<n>_rc[i]` — left/right child; negative = leaf index+1
+- `T<n>_lv[i]` — leaf value
+- `T<n>_ni` — jumlah internal node tree ini
+
+## Struktur File
+
+```
+ScalpLightBGM/
+├── ScalpLGBM.mq5     # Indicator MQL5 (siapkan ke MQL5/Indicators/)
+└── README.md
+```
+
+## Install
+
+1. Buka MT5 → `File` → `Open Data Folder`.
+2. Copy `ScalpLGBM.mq5` ke `MQL5/Indicators/`.
+3. Buka MetaEditor → refresh → compile `ScalpLGBM.mq5` (atau biarkan MT5 auto-compile).
+4. Drag indicator ke chart XAUUSD (M15 atau H1).
+5. Set input sesuai kebutuhan (default sudah reasonable: confidence 0.70, SL 1.5×ATR, TP 2.0×SL, ATR 14).
+
+## Retrain Model
+
+```bash
+python scalp_lgbm.py --train   # generate model baru
+python gen_mql5.py             # regenerate ScalpLGBM.mq5 dari model
+```
+
+Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
+
+## Input Parameters
+
+| Parameter | Default | Keterangan |
+|-----------|---------|------------|
+| `InpLookback` | 400 | Bar M15 untuk warmup fitur |
+| `InpH1_lookback` | 600 | Bar H1 untuk context fitur |
+| `InpConfidence` | 0.70 | Min confidence (0–1) untuk show arrow |
+| `InpSL_ATR` | 1.5 | SL jarak = ATR × multiplier |
+| `InpTP_RR` | 2.0 | TP = SL × RR |
+| `InpATR_per` | 14 | ATR period (SL/TP sizing) |
+| `InpST_per` | 10 | Supertrend period |
+| `InpST_mult` | 3.0 | Supertrend ATR multiplier |
+| `InpRSI_per` | 14 | RSI period |
+| `InpBB_per` | 20 | Bollinger period |
+| `InpKC_per` | 20 | Keltner period |
+| `InpH1_ATR_per` | 14 | H1 ATR period |
+| `InpVol_per` | 5 | Short-term vol period |
+| `InpVol_reg` | 20 | M15 vol regime period |
+| `InpPanelCorner` | LEFT_UPPER | Panel position |
+| `InpPanelX/Y` | 8 / 20 | Panel offset (px) |
+| `InpPanelFont` | 9 | Panel font size |
+
+## Lisensi
+
+MIT — lihat `LICENSE` (opsional).
