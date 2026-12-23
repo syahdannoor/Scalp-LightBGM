@@ -1,13 +1,13 @@
 //+------------------------------------------------------------------+
 // XAUUSD Scalping LightGBM Indicator (MQL5)
 // Auto-generated — do NOT edit manually.
-// 104 trees, N_MAX=30
+// 181 trees, N_MAX=16
 //
 // OVERVIEW:
 //   This indicator runs a LightGBM binary classifier (BUY vs SELL)
 //   natively inside MT5 — no Python, no external process needed.
 //   It computes 41 features from PERIOD_M15 + H1 price data, feeds them
-//   through 104 decision trees, sums the tree outputs, and
+//   through 181 decision trees, sums the tree outputs, and
 //   applies a sigmoid to get P(BUY). If confidence (max(P, 1-P))
 //   exceeds InpConfidence, a BUY or SELL arrow is drawn and SL/TP
 //   levels are shown in the Comment box.
