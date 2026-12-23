@@ -43,8 +43,7 @@ input int    InpH1_vol_reg  = 50;    // H1 vol regime period (unused in current 
 input int    InpVol_per     = 5;     // Short-term vol proxy period (feature 29)
 input int    InpVol_reg     = 20;    // M15 vol regime period (feature 30)
 input int    InpCommentPosition = 0;  // 0=RIGHT_UPPER, 1=RIGHT_LOWER, 2=LEFT_UPPER, 3=LEFT_LOWER
-input bool   InpEnableNotif   = true;  // Send MT5 Alert (push to mobile app) when conf >= gate
-input bool   InpNotifOnNewBar = true;  // true = alert only once per new M15 bar; false = every tick
+input bool   InpEnableNotif   = true;  // Send MT5 Alert (push to mobile app) when conf >= gate (once per chart bar)
 
 //+------------------------------------------------------------------+
 // MODEL CONSTANTS — set by gen_mql5.py from the LightGBM model
@@ -4119,12 +4118,12 @@ int OnCalculate(const int rates_total,
    buf_conf[last] = conf * 100.0;
 
    // --- Push notification (MT5 Alert -> mobile app) when conf >= gate ---
+   // Fires at most once per bar of the CURRENT chart timeframe.
    if(InpEnableNotif && trade_ok)
    {
       static datetime s_lastNotifBar = 0;
-      datetime curBar = iTime(_Symbol, PERIOD_M15, 0);
-      bool fire = !InpNotifOnNewBar || (curBar != s_lastNotifBar);
-      if(fire)
+      datetime curBar = iTime(_Symbol, PERIOD_CURRENT, 0);
+      if(curBar != s_lastNotifBar)
       {
          s_lastNotifBar = curBar;
          string notif = "";
