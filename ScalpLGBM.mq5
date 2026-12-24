@@ -4053,23 +4053,23 @@ void RowCell(int r, string label, string val, color vc,
 //   TP : price_TP
 //   SL : price_SL
 //   Conf : persentase_conf
-//   SuperTrend : UP / DOWN
+//   SuperTrend : UP / DOWN  @  flip_price
 //   ----
-//   Posisi Aktif : empty / "Buy @open" / "Sell @open"   (read from account positions)
-//   Lot : empty / posisi_lot
-//   Selisih : signed price gap (SELL: open-last; BUY: last-open), + = in favor
-//   BEP : break-even recovery price (= open if in profit; else open ± |P&L|/(lot*cs))
+//   Posisi Aktif : [Buy|Sell|Hedge] @ <netBEP>
+//     netBEP = net break-even price (total P&L = 0 saat semua posisi ditutup):
+//       X = (Σ_buy(open×vol) − Σ_sell(open×vol)) / (Σ_buy(vol) − Σ_sell(vol))
+//     jika denominator ≈ 0 (hedge penuh, delta net = 0) → P&L konstan, BEP tak terdefinisi
+//   Lot : total lot gross (Σ semua posisi symbol)
 //+------------------------------------------------------------------
 void DrawPanel(string model_name, string model_ver, double gate,
                string signal, double entry, double sl, double tp,
-               double conf, double st_dir,
-               int pos_count, string pos_txt, double pos_lot,
-               double pos_open, double pos_profit)
+               double conf, double st_dir, double st_price,
+               int pos_count, string pos_side, double pos_lot, double net_bep)
 {
    int rowH  = InpPanelFont * 2 + 4;
    int keyW  = InpPanelFont * 10;
    int valW  = InpPanelFont * 14;
-   int rows  = 11;
+   int rows  = 10;
    int w     = keyW + valW + 20;
    int h     = rowH * rows + 14;
 
@@ -4120,10 +4120,10 @@ void DrawPanel(string model_name, string model_ver, double gate,
    RowCell(6, "Conf",   DoubleToString(conf*100, 0) + "%", InpPanelText,
            y0, dirY, rowH, keyX, valX, right);
    color stClr = (st_dir > 0) ? InpPanelUp : InpPanelDn;
-   RowCell(7, "SuperTrend", (st_dir > 0) ? "UP" : "DOWN", stClr,
+   RowCell(7, "SuperTrend", ((st_dir > 0) ? "UP" : "DOWN") + " @ " + DoubleToString(st_price, 2), stClr,
            y0, dirY, rowH, keyX, valX, right);
 
-   // ── Account position (from info akun) ──
+   // ── Account position (net across all positions of this symbol) ──
    int r = 8;
    if(pos_count <= 0)
    {
@@ -4131,41 +4131,26 @@ void DrawPanel(string model_name, string model_ver, double gate,
               y0, dirY, rowH, keyX, valX, right);
       RowCell(r+1, "Lot", "no trade yet", InpPanelFlat,
               y0, dirY, rowH, keyX, valX, right);
-      RowCell(r+2, "Selisih", "no trade yet", InpPanelFlat,
-              y0, dirY, rowH, keyX, valX, right);
-      RowCell(r+3, "BEP", "no trade yet", InpPanelFlat,
-              y0, dirY, rowH, keyX, valX, right);
    }
    else
    {
-      color pc = (pos_txt=="Buy") ? InpPanelUp : InpPanelDn;
-      // Selisih: signed gap yang menguntungkan posisi
-      //   SELL: open - last  (positif = SELL untung, harga turun)
-      //   BUY:  last - open   (positif = BUY untung, harga naik)
-      // BEP recovery: harga di mana P&L terakumulasi kembali 0
-      //   SELL rugi: BEP di BAWAH open (harga turun lagi → BEP)
-      //   BUY  rugi: BEP di ATAS  open (harga naik lagi  → BEP)
-      //   posisi untung: BEP = open (sudah net)
-      // P&L/(lot*cs) = $ per 1.0 pergerakan harga XAUUSDc
-      double gap, bep;
-      if(pos_txt=="Buy")
+      color pc = (pos_side=="Buy") ? InpPanelUp : InpPanelDn;
+      // netBEP: harga X di mana total P&L semua posisi = 0 saat ditutup bersama
+      //   X = (Σ_buy(open×vol) − Σ_sell(open×vol)) / (Σ_buy(vol) − Σ_sell(vol))
+      //   denominator ≈ 0 → hedge penuh, P&L konstan, BEP tak terdefinisi
+      string bep_str = "n/a";
+      color bepClr  = InpPanelText;
+      if(net_bep > 0.0)
       {
-         gap = entry - pos_open;            // positif = untung
-         bep = (pos_profit < 0.0) ? pos_open - MathAbs(pos_profit)/(pos_lot*_Point*100.0) : pos_open;
+         bep_str = DoubleToString(net_bep, 2);
+         // highlight hijau kalau BEP di atas harga sekarang (SELL net belum balik),
+         // merah kalau di bawah (BUY net belum balik) — pakai stClr konvensi:
+         bepClr  = (net_bep > entry) ? InpPanelUp : InpPanelDn;
       }
-      else
-      {
-         gap = pos_open - entry;            // positif = untung
-         bep = (pos_profit < 0.0) ? pos_open + MathAbs(pos_profit)/(pos_lot*_Point*100.0) : pos_open;
-      }
-      color gapClr = (gap >= 0.0) ? InpPanelUp : InpPanelDn;
-      RowCell(r,   "Posisi Aktif", pos_txt + " @" + DoubleToString(pos_open, 2), pc,
+      string pos_val = pos_side + " @ " + bep_str;
+      RowCell(r,   "Posisi Aktif", pos_val, pc,
               y0, dirY, rowH, keyX, valX, right);
       RowCell(r+1, "Lot", DoubleToString(pos_lot, 2), InpPanelText,
-              y0, dirY, rowH, keyX, valX, right);
-      RowCell(r+2, "Selisih", (gap>=0?"+":"") + DoubleToString(gap, 2), gapClr,
-              y0, dirY, rowH, keyX, valX, right);
-      RowCell(r+3, "BEP", DoubleToString(bep, 2), (bep != pos_open) ? gapClr : InpPanelText,
               y0, dirY, rowH, keyX, valX, right);
    }
 
@@ -4248,6 +4233,15 @@ int OnCalculate(const int rates_total,
    double conf = MathMax(prob, 1.0-prob);  // confidence = max(P, 1-P)
    string pred = (prob >= 0.5) ? "BUY" : "SELL";
    double st_dir = f[22];            // M15 Supertrend direction from feature 22
+   // flip price = trailing-stop level yang jika ditembus membalik ST
+   //   uptrend (st_dir=+1) : flip ke DOWN saat close <= st_dn
+   //   downtrend (st_dir=-1): flip ke UP   saat close >= st_up
+   double st_price;
+   {
+      double st_up_l, st_dn_l;
+      Supertrend(mh, ml, mc, 1, m15_idx, InpST_per, InpST_mult, st_dir, st_up_l, st_dn_l);
+      st_price = (st_dir > 0.0) ? st_dn_l : st_up_l;
+   }
    
    // --- ATR for SL/TP sizing ---
    double atr_sum = 0.0;
@@ -4267,29 +4261,54 @@ int OnCalculate(const int rates_total,
    else
       signal = (pred=="BUY") ? "Wait_Buy" : "Wait_Sell";
 
-   // --- Read active account position for dashboard ---
-   int pos_count = PositionsTotal();
-   string pos_txt = "empty";
+   // --- Read ALL account positions of this symbol, aggregate for net BEP ---
+   // pos_count      : jumlah posisi symbol ini
+   // pos_side       : "Buy" / "Sell" / "Hedge" berdasarkan net delta (Σvol_buy vs Σvol_sell)
+   // pos_lot        : total lot gross (Σ semua vol)
+   // net_bep        : net break-even price — harga X di mana total P&L semua posisi = 0
+   //                  X = (Σ_buy(open×vol) − Σ_sell(open×vol)) / (Σ_buy(vol) − Σ_sell(vol))
+   //                  denom ≈ 0 (hedge penuh) → net_bep = 0 (panel tampilkan "n/a")
+   int pos_count = 0;
+   string pos_side = "empty";
    double pos_lot = 0.0;
-   double pos_open = 0.0;
-   double pos_profit = 0.0;
+   double net_bep = 0.0;
+   double sum_vol_buy = 0.0, sum_openvol_buy = 0.0;
+   double sum_vol_sell = 0.0, sum_openvol_sell = 0.0;
+   int all_total = PositionsTotal();
+   for(int p = 0; p < all_total; p++)
+   {
+      ulong ticket = PositionGetTicket(p);
+      if(ticket == 0) continue;
+      if(!PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      pos_count++;
+      double vol  = PositionGetDouble(POSITION_VOLUME);
+      double open = PositionGetDouble(POSITION_PRICE_OPEN);
+      if((ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY)
+      {
+         sum_vol_buy    += vol;
+         sum_openvol_buy += open * vol;
+      }
+      else
+      {
+         sum_vol_sell    += vol;
+         sum_openvol_sell += open * vol;
+      }
+   }
+   pos_lot = sum_vol_buy + sum_vol_sell;
+   double delta = sum_vol_buy - sum_vol_sell;
    if(pos_count > 0)
    {
-      for(int p = 0; p < pos_count; p++)
-      {
-         ulong ticket = PositionGetTicket(p);
-         if(ticket == 0) continue;
-         if(!PositionSelectByTicket(ticket)) continue;
-         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
-         pos_count = 1;
-         ENUM_POSITION_TYPE ptype = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
-         pos_txt = (ptype == POSITION_TYPE_BUY) ? "Buy" : "Sell";
-         pos_lot = PositionGetDouble(POSITION_VOLUME);
-         pos_open = PositionGetDouble(POSITION_PRICE_OPEN);
-         pos_profit = PositionGetDouble(POSITION_PROFIT);
-         break;
-      }
-      if(pos_count == 0) pos_txt = "empty";
+      if(MathAbs(delta) < 0.005)
+         pos_side = "Hedge";
+      else
+         pos_side = (delta > 0.0) ? "Buy" : "Sell";
+      // net BEP: solve (open_s − X)Σvol_s + (X − open_b)Σvol_b = 0
+      //   X = (Σ_openvol_b − Σ_openvol_s) / (Σvol_b − Σvol_s)
+      if(MathAbs(delta) > 0.000001)
+         net_bep = (sum_openvol_buy - sum_openvol_sell) / delta;
+      else
+         net_bep = 0.0;   // hedge net-zero → P&L konstan, tak ada BEP
    }
 
    // --- Draw signal arrow (only on the last bar) ---
@@ -4310,7 +4329,8 @@ int OnCalculate(const int rates_total,
     // --- Update dashboard panel (key-value layout per user spec) ---
     double entry = price_close[last];
     DrawPanel("ScalpLGBM", "V2", InpConfidence, signal, entry, sl, tp,
-              conf, st_dir, pos_count, pos_txt, pos_lot, pos_open, pos_profit);
+              conf, st_dir, st_price,
+              pos_count, pos_side, pos_lot, net_bep);
 
    
    return rates_total;
