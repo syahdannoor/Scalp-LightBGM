@@ -4055,18 +4055,21 @@ void RowCell(int r, string label, string val, color vc,
 //   Conf : persentase_conf
 //   SuperTrend : UP / DOWN
 //   ----
-//   Posisi Aktif : empty / Buy / Sell   (read from account positions)
+//   Posisi Aktif : empty / "Buy @open" / "Sell @open"   (read from account positions)
 //   Lot : empty / posisi_lot
+//   Selisih : signed price gap (SELL: open-last; BUY: last-open), + = in favor
+//   BEP : break-even recovery price (= open if in profit; else open ± |P&L|/(lot*cs))
 //+------------------------------------------------------------------
 void DrawPanel(string model_name, string model_ver, double gate,
                string signal, double entry, double sl, double tp,
                double conf, double st_dir,
-               int pos_count, string pos_txt, double pos_lot)
+               int pos_count, string pos_txt, double pos_lot,
+               double pos_open, double pos_profit)
 {
    int rowH  = InpPanelFont * 2 + 4;
    int keyW  = InpPanelFont * 10;
-   int valW  = InpPanelFont * 12;
-   int rows  = 10;
+   int valW  = InpPanelFont * 14;
+   int rows  = 11;
    int w     = keyW + valW + 20;
    int h     = rowH * rows + 14;
 
@@ -4128,13 +4131,41 @@ void DrawPanel(string model_name, string model_ver, double gate,
               y0, dirY, rowH, keyX, valX, right);
       RowCell(r+1, "Lot", "no trade yet", InpPanelFlat,
               y0, dirY, rowH, keyX, valX, right);
+      RowCell(r+2, "Selisih", "no trade yet", InpPanelFlat,
+              y0, dirY, rowH, keyX, valX, right);
+      RowCell(r+3, "BEP", "no trade yet", InpPanelFlat,
+              y0, dirY, rowH, keyX, valX, right);
    }
    else
    {
       color pc = (pos_txt=="Buy") ? InpPanelUp : InpPanelDn;
-      RowCell(r,   "Posisi Aktif", pos_txt, pc,
+      // Selisih: signed gap yang menguntungkan posisi
+      //   SELL: open - last  (positif = SELL untung, harga turun)
+      //   BUY:  last - open   (positif = BUY untung, harga naik)
+      // BEP recovery: harga di mana P&L terakumulasi kembali 0
+      //   SELL rugi: BEP di BAWAH open (harga turun lagi → BEP)
+      //   BUY  rugi: BEP di ATAS  open (harga naik lagi  → BEP)
+      //   posisi untung: BEP = open (sudah net)
+      // P&L/(lot*cs) = $ per 1.0 pergerakan harga XAUUSDc
+      double gap, bep;
+      if(pos_txt=="Buy")
+      {
+         gap = entry - pos_open;            // positif = untung
+         bep = (pos_profit < 0.0) ? pos_open - MathAbs(pos_profit)/(pos_lot*_Point*100.0) : pos_open;
+      }
+      else
+      {
+         gap = pos_open - entry;            // positif = untung
+         bep = (pos_profit < 0.0) ? pos_open + MathAbs(pos_profit)/(pos_lot*_Point*100.0) : pos_open;
+      }
+      color gapClr = (gap >= 0.0) ? InpPanelUp : InpPanelDn;
+      RowCell(r,   "Posisi Aktif", pos_txt + " @" + DoubleToString(pos_open, 2), pc,
               y0, dirY, rowH, keyX, valX, right);
       RowCell(r+1, "Lot", DoubleToString(pos_lot, 2), InpPanelText,
+              y0, dirY, rowH, keyX, valX, right);
+      RowCell(r+2, "Selisih", (gap>=0?"+":"") + DoubleToString(gap, 2), gapClr,
+              y0, dirY, rowH, keyX, valX, right);
+      RowCell(r+3, "BEP", DoubleToString(bep, 2), (bep != pos_open) ? gapClr : InpPanelText,
               y0, dirY, rowH, keyX, valX, right);
    }
 
@@ -4240,6 +4271,8 @@ int OnCalculate(const int rates_total,
    int pos_count = PositionsTotal();
    string pos_txt = "empty";
    double pos_lot = 0.0;
+   double pos_open = 0.0;
+   double pos_profit = 0.0;
    if(pos_count > 0)
    {
       for(int p = 0; p < pos_count; p++)
@@ -4252,6 +4285,8 @@ int OnCalculate(const int rates_total,
          ENUM_POSITION_TYPE ptype = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
          pos_txt = (ptype == POSITION_TYPE_BUY) ? "Buy" : "Sell";
          pos_lot = PositionGetDouble(POSITION_VOLUME);
+         pos_open = PositionGetDouble(POSITION_PRICE_OPEN);
+         pos_profit = PositionGetDouble(POSITION_PROFIT);
          break;
       }
       if(pos_count == 0) pos_txt = "empty";
@@ -4275,7 +4310,7 @@ int OnCalculate(const int rates_total,
     // --- Update dashboard panel (key-value layout per user spec) ---
     double entry = price_close[last];
     DrawPanel("ScalpLGBM", "V2", InpConfidence, signal, entry, sl, tp,
-              conf, st_dir, pos_count, pos_txt, pos_lot);
+              conf, st_dir, pos_count, pos_txt, pos_lot, pos_open, pos_profit);
 
    
    return rates_total;
