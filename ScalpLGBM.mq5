@@ -4294,8 +4294,8 @@ int OnCalculate(const int rates_total,
          sum_openvol_sell += open * vol;
       }
    }
-   pos_lot = sum_vol_buy + sum_vol_sell;
    double delta = sum_vol_buy - sum_vol_sell;
+   pos_lot = delta;                    // net lot (BEP lot): + = net Buy, - = net Sell
    if(pos_count > 0)
    {
       if(MathAbs(delta) < 0.005)
