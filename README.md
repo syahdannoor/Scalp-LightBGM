@@ -16,6 +16,52 @@ Model dilatih di Python (`scalp_lgbm.py --train`), lalu otomatis di-regenerasi k
 
 ## Cara Kerja
 
+Diagram mekanisme di bawah menjelaskan alur lengkap per tick / per bar baru, dari collect data hingga hasil analisa.
+
+## Diagram Mekanisme
+
+Alur lengkap dari collect data hingga hasil analisa, per tick / per bar baru.
+
+```mermaid
+flowchart TD
+    TICK["OnCalculate()<br/>(setiap tick & bar baru)"] --> GUARD{"rates_total >=<br/>InpLookback + 10 ?"}
+    GUARD -- "tidak" --> RET["return (data belum cukup)"]
+    GUARD -- "ya" --> COPY15["Copy M15 (InpLookback=400 bar)<br/>CopyOpen/High/Low/Close"]
+    COPY15 --> COPY1["Copy H1 (InpH1_lookback=600 bar)<br/>CopyOpen/High/Low/Close"]
+
+    COPY1 --> FEAT["ComputeFeatures() → 41 fitur<br/>price action, RSI, MACD, Stoch, BB, KC, EMA,<br/>Supertrend, SMC (BOS/FVG), vol regime, H1 context"]
+    FEAT --> TF["FillTimeFeatures(0)<br/>hour sin/cos, London/NY, Asia session"]
+
+    TF --> PRED["TreePredict(f)<br/>walk 72 tree → Σ leaf_value = raw (log-odds)"]
+    PRED --> SIG["Sigmoid(raw) → P(BUY)"]
+    SIG --> CONF["conf = max(P, 1−P)"]
+    CONF --> DIR{"P >= 0.5 ?"}
+    DIR -- "ya" --> BUY["pred = BUY"]
+    DIR -- "tidak" --> SELL["pred = SELL"]
+
+    BUY --> ST["Supertrend recompute<br/>st_dir, st_price (flip level)"]
+    SELL --> ST
+    ST --> ATR["ATR(14) M15 = Σ(TR)/14"]
+    ATR --> SLTP["SL dist = ATR × InpSL_ATR<br/>TP dist = SL dist × InpTP_RR<br/>SL/TP dari close bar forming"]
+
+    SLTP --> GATE{"conf >= InpConfidence (0.70) ?"}
+    GATE -- "ya" --> SIGL["signal = Buy / Sell<br/>(draw arrow di bar terakhir)"]
+    GATE -- "tidak" --> WAIT["signal = Wait_Buy / Wait_Sell<br/>(no arrow, status hold)"]
+
+    SIGL --> POS["Baca SEMUA posisi akun symbol ini<br/>Σvol_buy vs Σvol_sell → net delta"]
+    WAIT --> POS
+    POS --> BEP["net BEP = (Σ_openvol_buy − Σ_openvol_sell) / net delta<br/>denom ≈ 0 → hedge penuh, BEP = n/a"]
+
+    BEP --> PANEL["DrawPanel (11 baris)<br/>Model, Filter, Signal, Entry, TP, SL, Conf,<br/>SuperTrend, Posisi Aktif, Lot, net BEP"]
+    PANEL --> DRAW["Gambar arrow BUY/SELL di bar terakhir<br/>(jika trade_ok) + update buffers prob/conf"]
+```
+
+**Catatan alur:**
+- `m15_idx = n15−1`, `hidx = nh1−1` → fitur selalu dihitung pada **bar forming** (M15 terakhir, H1 yang open-time-nya align).
+- `raw` = penjumlahan leaf value dari 72 tree; `Sigmoid` → probabilitas, `max(P,1−P)` → confidence.
+- Arrow hanya digambar saat `conf ≥ InpConfidence` (default 0.70); di bawah itu status `Wait_*`, tidak ada panah.
+- Net BEP menghitung break-even gabungan semua posisi open symbol ini (hedge-aware); kalau net delta ≈ 0 (hedge penuh) P&L konstan → `n/a`.
+
 Setiap tick & setiap bar baru, `OnCalculate` melakukan:
 
 1. **Copy data** — `CopyOpen/High/Low/Close` dari `PERIOD_M15` (default 400 bar) dan `PERIOD_H1` (default 600 bar).
