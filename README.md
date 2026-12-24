@@ -6,11 +6,11 @@ Model dilatih di Python (`scalp_lgbm.py --train`), lalu otomatis di-regenerasi k
 
 ## Fitur
 
-- **LightGBM native di MT5** — 181 decision tree embedded langsung di file `.mq5`. Tidak perlu runtime Python, tidak perlu koneksi eksternal. Eksekusi instan di chart.
+- **LightGBM native di MT5** — 72 decision tree (N_MAX=16) embedded langsung di file `.mq5`. Tidak perlu runtime Python, tidak perlu koneksi eksternal. Eksekusi instan di chart.
 - **41 fitur multi-timeframe** — dihitung dari data `PERIOD_M15` + `PERIOD_H1`: price action, momentum (RSI/MACD/Stochastic), Bollinger, Keltner, squeeze, EMA, Supertrend, SMC (Break of Structure + Fair Value Gap), vol regime, time-of-day, dan H1 context.
 - **Signal BUY / SELL** — arrow (warna biru = BUY, merah = SELL) digambar di bar terakhir hanya jika confidence ≥ threshold.
 - **SL / TP otomatis berbasis ATR** — SL = `ATR × InpSL_ATR`, TP = `SL × InpTP_RR`.
-- **Dashboard panel** — key-value panel di pojok chart menampilkan: model, filter gate, signal (Buy/Sell/Wait_Buy/Wait_Sell), entry, TP, SL, confidence, Supertrend, posisi aktif di akun + lot.
+- **Dashboard panel** — key-value panel (11 baris) di pojok chart menampilkan: Model + versi, Filter gate %, Signal (Buy/Sell/Wait_Buy/Wait_Sell), Entry, TP, SL, Confidence, SuperTrend (UP/DOWN @ harga), Posisi Aktif + Lot + net break-even price (total P&L = 0 saat semua posisi symbol ini ditutup bersama).
 - **Confidence gating** — `InpConfidence` default 0.70. Jika confidence di bawah itu, signal jadi `Wait_Buy` / `Wait_Sell` (tidak ada arrow).
 - **Full user input** — semua parameter (lookback, confidence, SL/TP ATR, periode RSI/BB/KC/Supertrend, posisi panel, warna) bisa diubah via indicator properties.
 
@@ -20,7 +20,7 @@ Setiap tick & setiap bar baru, `OnCalculate` melakukan:
 
 1. **Copy data** — `CopyOpen/High/Low/Close` dari `PERIOD_M15` (default 400 bar) dan `PERIOD_H1` (default 600 bar).
 2. **Hitung 41 fitur** (`ComputeFeatures` + `FillTimeFeatures`) pada bar M15 terakhir + bar H1 terakhir.
-3. **Tree prediction** (`TreePredict`) — feed vektor 41 fitur ke 181 tree. Setiap tree: mulai dari root, bandingkan fitur vs threshold, turun ke anak kiri/kanan, sampai leaf → ambil leaf value. Semua leaf value di-sum.
+3. **Tree prediction** (`TreePredict`) — feed vektor 41 fitur ke 72 tree. Setiap tree: mulai dari root, bandingkan fitur vs threshold, turun ke anak kiri/kanan, sampai leaf → ambil leaf value. Semua leaf value di-sum.
 4. **Sigmoid** — `Sigmoid(sum)` → `P(BUY)` di `[0,1]`.
 5. **Confidence** — `max(P, 1-P)`.
 6. **ATR untuk SL/TP** — Wilder ATR(14) dari M15. SL jarak = `ATR × InpSL_ATR`, TP = `SL × InpTP_RR`.
@@ -59,7 +59,7 @@ Fitur di-sanitasi: `fillna(0).clip(-100, 100)` untuk NaN guard.
 ### Prediksi
 
 ```
-raw = Σ (leaf_value dari tiap tree)   # 181 tree
+raw = Σ (leaf_value dari tiap tree)   # 72 tree
 P(BUY) = Sigmoid(raw)
 confidence = max(P(BUY), 1 − P(BUY))
 ```
@@ -118,11 +118,18 @@ Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 | `InpBB_per` | 20 | Bollinger period |
 | `InpKC_per` | 20 | Keltner period |
 | `InpH1_ATR_per` | 14 | H1 ATR period |
+| `InpH1_vol_reg` | 50 | H1 vol regime period |
 | `InpVol_per` | 5 | Short-term vol period |
 | `InpVol_reg` | 20 | M15 vol regime period |
-| `InpPanelCorner` | LEFT_UPPER | Panel position |
+| `InpCommentPosition` | 0 | Filter posisi panel (0 = semua posisi symbol ini) |
+| `InpPanelCorner` | CORNER_LEFT_UPPER | Sudut panel |
 | `InpPanelX/Y` | 8 / 20 | Panel offset (px) |
 | `InpPanelFont` | 9 | Panel font size |
+| `InpPanelBg` | C'25,25,30' | Warna background panel |
+| `InpPanelText` | WhiteSmoke | Warna teks panel |
+| `InpPanelUp` | LimeGreen | Warna buy / positif |
+| `InpPanelDn` | Tomato | Warna sell / negatif |
+| `InpPanelFlat` | Gray | Warna netral / no-trade |
 
 ## Lisensi
 
