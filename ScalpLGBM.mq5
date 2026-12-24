@@ -43,6 +43,7 @@ input int    InpH1_vol_reg  = 50;    // H1 vol regime period (unused in current 
 input int    InpVol_per     = 5;     // Short-term vol proxy period (feature 29)
 input int    InpVol_reg     = 20;    // PERIOD_M15 vol regime period (feature 30)
 input int    InpCommentPosition = 0;  // 0=RIGHT_UPPER, 1=RIGHT_LOWER, 2=LEFT_UPPER, 3=LEFT_LOWER
+input bool   InpEnableNotif   = true; // Send mobile MT5 notification when confidence >= InpConfidence (1x per chart bar)
 
 //+------------------------------------------------------------------
 // DASHBOARD PANEL INPUTS
@@ -1974,6 +1975,7 @@ int OnCalculate(const int rates_total,
    else
       signal = (pred=="BUY") ? "Wait_Buy" : "Wait_Sell";
 
+
    // --- Read ALL account positions of this symbol, aggregate for net BEP ---
    // pos_count      : jumlah posisi symbol ini
    // pos_side       : "Buy" / "Sell" / "Hedge" berdasarkan net delta (Σvol_buy vs Σvol_sell)
@@ -2038,6 +2040,22 @@ int OnCalculate(const int rates_total,
    double tp_dist = sl_dist * InpTP_RR;
    double sl = (pred=="BUY") ? mc[m15_idx] - sl_dist : mc[m15_idx] + sl_dist;
    double tp = (pred=="BUY") ? mc[m15_idx] + tp_dist : mc[m15_idx] - tp_dist;
+
+   // --- Mobile notification: 1x per chart TF bar when conf >= gate ---
+   // Static flag keyed on the chart's current (forming) bar open-time so the
+   // notification fires at most once per bar of the chart's timeframe, not
+   // once per tick. iTime(_Symbol,_Period,0) = open-time of the forming bar
+   // of the chart symbol/timeframe the indicator is attached to.
+   static datetime s_last_notif_bar = 0;
+   datetime cur_bar_time = iTime(_Symbol, _Period, 0);
+   if(InpEnableNotif && trade_ok && cur_bar_time != s_last_notif_bar)
+   {
+      s_last_notif_bar = cur_bar_time;
+      string msg = StringFormat("ScalpLGBM %s: %s conf %.0f%% entry %.2f SL %.2f TP %.2f",
+                                _Symbol, signal, conf*100.0,
+                                price_close[rates_total-1], sl, tp);
+      SendNotification(msg);
+   }
    
     // --- Update dashboard panel (key-value layout per user spec) ---
     double entry = price_close[last];
