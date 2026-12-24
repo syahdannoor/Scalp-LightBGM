@@ -4143,8 +4143,7 @@ void DrawPanel(string model_name, string model_ver, double gate,
       if(net_bep > 0.0)
       {
          bep_str = DoubleToString(net_bep, 2);
-         // highlight hijau kalau BEP di atas harga sekarang (SELL net belum balik),
-         // merah kalau di bawah (BUY net belum balik) — pakai stClr konvensi:
+         // entry = harga terakhir (price_close[last]) — BEP di atas harga = SELL net belum balik → merah
          bepClr  = (net_bep > entry) ? InpPanelUp : InpPanelDn;
       }
       string pos_val = pos_side + " @ " + bep_str;
