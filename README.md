@@ -6,8 +6,8 @@ Model dilatih di Python (`scalp_lgbm.py --train`), lalu otomatis di-regenerasi k
 
 ## Fitur
 
-- **LightGBM native di MT5** — 72 decision tree (N_MAX=16) embedded langsung di file `.mq5`. Tidak perlu runtime Python, tidak perlu koneksi eksternal. Eksekusi instan di chart.
-- **41 fitur multi-timeframe** — dihitung dari data `PERIOD_M15` + `PERIOD_H1`: price action, momentum (RSI/MACD/Stochastic), Bollinger, Keltner, squeeze, EMA, Supertrend, SMC (Break of Structure + Fair Value Gap), vol regime, time-of-day, dan H1 context.
+- **LightGBM native di MT5** — 145 decision tree (N_MAX=16) embedded langsung di file `.mq5`. Tidak perlu runtime Python, tidak perlu koneksi eksternal. Eksekusi instan di chart.
+- **43 fitur multi-timeframe** — dihitung dari data `PERIOD_M15` + `PERIOD_H1`: price action, momentum (RSI/MACD/Stochastic), Bollinger, Keltner, squeeze, EMA, Supertrend, ADX(14) + DI spread, SMC (Break of Structure + Fair Value Gap), vol regime, time-of-day, dan H1 context.
 - **Signal BUY / SELL** — arrow (warna biru = BUY, merah = SELL) digambar di bar terakhir hanya jika confidence ≥ threshold.
 - **SL / TP otomatis berbasis ATR** — SL = `ATR × InpSL_ATR`, TP = `SL × InpTP_RR`.
 - **Dashboard panel** — key-value panel (11 baris) di pojok chart menampilkan: Model + versi, Filter gate %, Signal (Buy/Sell/Wait_Buy/Wait_Sell), Entry, TP, SL, Confidence, SuperTrend (UP/DOWN @ harga), Posisi Aktif + Lot + net break-even price (total P&L = 0 saat semua posisi symbol ini ditutup bersama).
@@ -29,10 +29,10 @@ flowchart TD
     GUARD -- "ya" --> COPY15["Copy M15 (InpLookback=400 bar)<br/>CopyOpen/High/Low/Close"]
     COPY15 --> COPY1["Copy H1 (InpH1_lookback=600 bar)<br/>CopyOpen/High/Low/Close"]
 
-    COPY1 --> FEAT["ComputeFeatures() → 41 fitur<br/>price action, RSI, MACD, Stoch, BB, KC, EMA,<br/>Supertrend, SMC (BOS/FVG), vol regime, H1 context"]
+    COPY1 --> FEAT["ComputeFeatures() → 43 fitur<br/>price action, RSI, MACD, Stoch, BB, KC, EMA,<br/>Supertrend, ADX(14), DI spread, SMC (BOS/FVG), vol regime,<br/>time-of-day, H1 context"]
     FEAT --> TF["FillTimeFeatures(0)<br/>hour sin/cos, London/NY, Asia session"]
 
-    TF --> PRED["TreePredict(f)<br/>walk 72 tree → Σ leaf_value = raw (log-odds)"]
+    TF --> PRED["TreePredict(f)<br/>walk 145 tree → Σ leaf_value = raw (log-odds)"]
     PRED --> SIG["Sigmoid(raw) → P(BUY)"]
     SIG --> CONF["conf = max(P, 1−P)"]
     CONF --> DIR{"P >= 0.5 ?"}
@@ -44,7 +44,7 @@ flowchart TD
     ST --> ATR["ATR(14) M15 = Σ(TR)/14"]
     ATR --> SLTP["SL dist = ATR × InpSL_ATR<br/>TP dist = SL dist × InpTP_RR<br/>SL/TP dari close bar forming"]
 
-    SLTP --> GATE{"conf >= InpConfidence (0.70) ?"}
+    SLTP --> GATE{"conf >= InpConfidence (0.75) ?"}
     GATE -- "ya" --> SIGL["signal = Buy / Sell<br/>(draw arrow di bar terakhir)"]
     GATE -- "tidak" --> WAIT["signal = Wait_Buy / Wait_Sell<br/>(no arrow, status hold)"]
 
@@ -58,15 +58,16 @@ flowchart TD
 
 **Catatan alur:**
 - `m15_idx = n15−1`, `hidx = nh1−1` → fitur selalu dihitung pada **bar forming** (M15 terakhir, H1 yang open-time-nya align).
-- `raw` = penjumlahan leaf value dari 72 tree; `Sigmoid` → probabilitas, `max(P,1−P)` → confidence.
-- Arrow hanya digambar saat `conf ≥ InpConfidence` (default 0.70); di bawah itu status `Wait_*`, tidak ada panah.
+- `raw` = penjumlahan leaf value dari 145 tree; `Sigmoid` → probabilitas, `max(P,1−P)` → confidence.
+- Arrow hanya digambar saat `conf ≥ InpConfidence` (default 0.75); di bawah itu status `Wait_*`, tidak ada panah.
+- ADX(14) dihitung via Wilder RMA single-pass (O(n)), `adx_14` (f[25]) + `di_spread` (f[26]) — PDI − MDI, semakin besar = satu arah DOM lebih dominan.
 - Net BEP menghitung break-even gabungan semua posisi open symbol ini (hedge-aware); kalau net delta ≈ 0 (hedge penuh) P&L konstan → `n/a`.
 
 Setiap tick & setiap bar baru, `OnCalculate` melakukan:
 
 1. **Copy data** — `CopyOpen/High/Low/Close` dari `PERIOD_M15` (default 400 bar) dan `PERIOD_H1` (default 600 bar).
-2. **Hitung 41 fitur** (`ComputeFeatures` + `FillTimeFeatures`) pada bar M15 terakhir + bar H1 terakhir.
-3. **Tree prediction** (`TreePredict`) — feed vektor 41 fitur ke 72 tree. Setiap tree: mulai dari root, bandingkan fitur vs threshold, turun ke anak kiri/kanan, sampai leaf → ambil leaf value. Semua leaf value di-sum.
+2. **Hitung 43 fitur** (`ComputeFeatures` + `FillTimeFeatures`) pada bar M15 terakhir + bar H1 terakhir.
+3. **Tree prediction** (`TreePredict`) — feed vektor 43 fitur ke 145 tree. Setiap tree: mulai dari root, bandingkan fitur vs threshold, turun ke anak kiri/kanan, sampai leaf → ambil leaf value. Semua leaf value di-sum.
 4. **Sigmoid** — `Sigmoid(sum)` → `P(BUY)` di `[0,1]`.
 5. **Confidence** — `max(P, 1-P)`.
 6. **ATR untuk SL/TP** — Wilder ATR(14) dari M15. SL jarak = `ATR × InpSL_ATR`, TP = `SL × InpTP_RR`.
@@ -75,7 +76,7 @@ Setiap tick & setiap bar baru, `OnCalculate` melakukan:
 
 ## Logika / Model
 
-### Fitur (41 dimensi)
+### Fitur (43 dimensi)
 
 | # | Fitur | Definisi |
 |---|-------|----------|
@@ -88,29 +89,31 @@ Setiap tick & setiap bar baru, `OnCalculate` melakukan:
 | 16–18 | `kc_pos/sqz_on/sqz_mom` | Keltner position + squeeze (BB in KC ±1.5) |
 | 19–21 | `ema9/ema21/ema_cross` | EMA9, EMA21, selisihnya (trend M15) |
 | 22–24 | `st_dir/st_up_dist/st_dn_dist` | Supertrend(10, 3.0) direction + jarak band |
-| 25–26 | `bos_up/bos_dn` | SMC: close > 3-bar high / < 3-bar low |
-| 27–28 | `fvg_up/fvg_dn` | SMC: Fair Value Gap (2-bar gap) |
-| 29–30 | `vol_short/vol_regime` | Avg range(5) + ratio vs avg range(20) |
-| 31–32 | `hour_sin/hour_cos` | Time-of-day encoding |
-| 33–34 | `london_ny/asia_session` | Session flags (13–18h / 0–7h) |
-| 35 | `h1_ret` | H1 1-bar return |
-| 36 | `h1_ema_cross` | H1 EMA9−EMA21 |
-| 37 | `h1_atr` | H1 ATR(14)/close |
-| 38 | `h1_st_dir` | H1 Supertrend direction |
-| 39 | `h1_bb_pos` | H1 Bollinger %B |
-| 40 | `h1_vol_regime` | H1 ATR / mean ATR(50) |
+| 25 | `adx_14` | ADX(14) Wilder RMA — kekuatan tren (0–100) |
+| 26 | `di_spread` | PDI(14) − MDI(14) — arah dominasi (+ = bullish, − = bearish) |
+| 27–28 | `bos_up/bos_dn` | SMC: close > 3-bar high / < 3-bar low |
+| 29–30 | `fvg_up/fvg_dn` | SMC: Fair Value Gap (2-bar gap) |
+| 31–32 | `vol_short/vol_regime` | Avg range(5) + ratio vs avg range(20) |
+| 33–34 | `hour_sin/hour_cos` | Time-of-day encoding |
+| 35–36 | `london_ny/asia_session` | Session flags (13–18h / 0–7h) |
+| 37 | `h1_ret` | H1 1-bar return |
+| 38 | `h1_ema_cross` | H1 EMA9−EMA21 |
+| 39 | `h1_atr` | H1 ATR(14)/close |
+| 40 | `h1_st_dir` | H1 Supertrend direction |
+| 41 | `h1_bb_pos` | H1 Bollinger %B |
+| 42 | `h1_vol_regime` | H1 ATR / mean ATR(50) |
 
 Fitur di-sanitasi: `fillna(0).clip(-100, 100)` untuk NaN guard.
 
 ### Prediksi
 
 ```
-raw = Σ (leaf_value dari tiap tree)   # 72 tree
+raw = Σ (leaf_value dari tiap tree)   # 145 tree
 P(BUY) = Sigmoid(raw)
 confidence = max(P(BUY), 1 − P(BUY))
 ```
 
-- Jika `confidence ≥ InpConfidence` → signal aktif (BUY/SELL) + arrow + SL/TP.
+- Jika `confidence ≥ InpConfidence` (default 0.75) → signal aktif (BUY/SELL) + arrow + SL/TP.
 - Jika `confidence < InpConfidence` → `Wait_Buy` / `Wait_Sell` (direction known tapi belum confident).
 
 ### Tree data
@@ -137,7 +140,7 @@ ScalpLightBGM/
 2. Copy `ScalpLGBM.mq5` ke `MQL5/Indicators/`.
 3. Buka MetaEditor → refresh → compile `ScalpLGBM.mq5` (atau biarkan MT5 auto-compile).
 4. Drag indicator ke chart XAUUSD (M15 atau H1).
-5. Set input sesuai kebutuhan (default sudah reasonable: confidence 0.70, SL 1.5×ATR, TP 2.0×SL, ATR 14).
+5. Set input sesuai kebutuhan (default sudah reasonable: confidence 0.75, SL 1.5×ATR, TP 2.0×SL, ATR 14).
 
 ## Retrain Model
 
@@ -148,13 +151,39 @@ python gen_mql5.py             # regenerate ScalpLGBM.mq5 dari model
 
 Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 
+### Model Stats (43-feat ADX, 2026-12-29)
+
+| Item | Nilai |
+|------|-------|
+| Trees | 145 |
+| Fitur | 43 |
+| F1 | 0.786 |
+| Train window | 180 hari |
+| Sweet spot | conf 0.75 → 456 tr / 97.4% WR / PF 57 / MaxDD 0.85% |
+
+### Confidence Sweep (180 hari, 2735 sampel valid)
+
+| conf | trades | WR% | PF | MaxDD% |
+|------|--------|-----|------|--------|
+| 0.50 | 950 | 84.7 | 11.2 | 1.98 |
+| 0.55 | 862 | 87.0 | 13.4 | 2.07 |
+| 0.60 | 764 | 90.4 | 18.5 | 1.28 |
+| 0.65 | 673 | 93.2 | 24.3 | 1.24 |
+| 0.70 | 565 | 95.2 | 33.4 | 1.28 |
+| **0.75** | **456** | **97.4** | **57.2** | **0.85** ← default |
+| 0.80 | 349 | 98.9 | 127 | 0.34 (over-filtered) |
+
+> 0.75 chosen: 2.5 tr/day, 97% WR, healthy PF. 0.80 over-cherry-picks (2/day).
+> Re-sweep after every retrain — ADX shifts calibration.
+
 ## Input Parameters
 
 | Parameter | Default | Keterangan |
 |-----------|---------|------------|
 | `InpLookback` | 400 | Bar M15 untuk warmup fitur |
 | `InpH1_lookback` | 600 | Bar H1 untuk context fitur |
-| `InpConfidence` | 0.70 | Min confidence (0–1) untuk show arrow |
+| `InpADX_per` | 14 | Periode ADX(14) Wilder — kekuatan tren + DI spread |
+| `InpConfidence` | 0.75 | Min confidence (0–1) untuk show arrow. Re-swept 2026-12-29: 0.75 → 456 tr / 97.4% WR / PF 57 / DD 0.85% |
 | `InpSL_ATR` | 1.5 | SL jarak = ATR × multiplier |
 | `InpTP_RR` | 2.0 | TP = SL × RR |
 | `InpATR_per` | 14 | ATR period (SL/TP sizing) |
