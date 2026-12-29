@@ -44,7 +44,7 @@ flowchart TD
     ST --> ATR["ATR(14) M15 = Σ(TR)/14"]
     ATR --> SLTP["SL dist = ATR × InpSL_ATR<br/>TP dist = SL dist × InpTP_RR<br/>SL/TP dari close bar forming"]
 
-    SLTP --> GATE{"conf >= InpConfidence (0.75) ?"}
+    SLTP --> GATE{"conf >= InpConfidence (0.80) ?"}
     GATE -- "ya" --> SIGL["signal = Buy / Sell<br/>(draw arrow di bar terakhir)"]
     GATE -- "tidak" --> WAIT["signal = Wait_Buy / Wait_Sell<br/>(no arrow, status hold)"]
 
@@ -58,8 +58,8 @@ flowchart TD
 
 **Catatan alur:**
 - `m15_idx = n15−1`, `hidx = nh1−1` → fitur selalu dihitung pada **bar forming** (M15 terakhir, H1 yang open-time-nya align).
-- `raw` = penjumlahan leaf value dari 145 tree; `Sigmoid` → probabilitas, `max(P,1−P)` → confidence.
-- Arrow hanya digambar saat `conf ≥ InpConfidence` (default 0.75); di bawah itu status `Wait_*`, tidak ada panah.
+- `raw` = penjumlahan leaf value dari 274 tree; `Sigmoid` → probabilitas, `max(P,1−P)` → confidence.
+- Arrow hanya digambar saat `conf ≥ InpConfidence` (default 0.80); di bawah itu status `Wait_*`, tidak ada panah.
 - ADX(14) dihitung via Wilder RMA single-pass (O(n)), `adx_14` (f[25]) + `di_spread` (f[26]) — PDI − MDI, semakin besar = satu arah DOM lebih dominan.
 - Net BEP menghitung break-even gabungan semua posisi open symbol ini (hedge-aware); kalau net delta ≈ 0 (hedge penuh) P&L konstan → `n/a`.
 
@@ -113,7 +113,7 @@ P(BUY) = Sigmoid(raw)
 confidence = max(P(BUY), 1 − P(BUY))
 ```
 
-- Jika `confidence ≥ InpConfidence` (default 0.75) → signal aktif (BUY/SELL) + arrow + SL/TP.
+- Jika `confidence ≥ InpConfidence` (default 0.80) → signal aktif (BUY/SELL) + arrow + SL/TP.
 - Jika `confidence < InpConfidence` → `Wait_Buy` / `Wait_Sell` (direction known tapi belum confident).
 
 ### Tree data
@@ -140,7 +140,7 @@ ScalpLightBGM/
 2. Copy `ScalpLGBM.mq5` ke `MQL5/Indicators/`.
 3. Buka MetaEditor → refresh → compile `ScalpLGBM.mq5` (atau biarkan MT5 auto-compile).
 4. Drag indicator ke chart XAUUSD (M15 atau H1).
-5. Set input sesuai kebutuhan (default sudah reasonable: confidence 0.75, SL 1.5×ATR, TP 2.0×SL, ATR 14).
+5. Set input sesuai kebutuhan (default sudah reasonable: confidence 0.80, SL 1.5×ATR, TP 2.0×SL, ATR 14).
 
 ## Retrain Model
 
@@ -151,29 +151,30 @@ python gen_mql5.py             # regenerate ScalpLGBM.mq5 dari model
 
 Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 
-### Model Stats (43-feat ADX, 2026-12-29)
+### Model Stats (43-feat ADX, 2026-12-30)
 
 | Item | Nilai |
 |------|-------|
-| Trees | 145 |
+| Trees | 274 |
 | Fitur | 43 |
-| F1 | 0.786 |
+| F1 | 0.781 |
 | Train window | 180 hari |
-| Sweet spot | conf 0.75 → 456 tr / 97.4% WR / PF 57 / MaxDD 0.85% |
+| Sweet spot | conf 0.80 → 475 tr / 98.1% WR / PF 96 / MaxDD 0.40% |
 
-### Confidence Sweep (180 hari, 2735 sampel valid)
+### Confidence Sweep (180 hari, 2729 sampel valid)
 
 | conf | trades | WR% | PF | MaxDD% |
 |------|--------|-----|------|--------|
-| 0.50 | 950 | 84.7 | 11.2 | 1.98 |
-| 0.55 | 862 | 87.0 | 13.4 | 2.07 |
-| 0.60 | 764 | 90.4 | 18.5 | 1.28 |
-| 0.65 | 673 | 93.2 | 24.3 | 1.24 |
-| 0.70 | 565 | 95.2 | 33.4 | 1.28 |
-| **0.75** | **456** | **97.4** | **57.2** | **0.85** ← default |
-| 0.80 | 349 | 98.9 | 127 | 0.34 (over-filtered) |
+| 0.50 | 948 | 87.7 | 15.0 | 1.26 |
+| 0.55 | 873 | 89.3 | 16.5 | 1.31 |
+| 0.60 | 803 | 91.5 | 22.0 | 1.35 |
+| 0.65 | 719 | 93.3 | 25.9 | 1.39 |
+| 0.70 | 654 | 94.6 | 31.8 | 1.40 |
+| 0.75 | 564 | 96.3 | 41.5 | 1.42 |
+| **0.80** | **475** | **98.1** | **96.1** | **0.40** ← default |
+| 0.90 | 246 | 99.6 | 288.3 | 0.37 (cherry-pick, <400 tr) |
 
-> 0.75 chosen: 2.5 tr/day, 97% WR, healthy PF. 0.80 over-cherry-picks (2/day).
+> 0.80 chosen: 2.6 tr/day, 98% WR, PF 96, DD 0.40%. 0.90 over-cherry-picks (1.4/day).
 > Re-sweep after every retrain — ADX shifts calibration.
 
 ## Input Parameters
@@ -183,7 +184,7 @@ Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 | `InpLookback` | 400 | Bar M15 untuk warmup fitur |
 | `InpH1_lookback` | 600 | Bar H1 untuk context fitur |
 | `InpADX_per` | 14 | Periode ADX(14) Wilder — kekuatan tren + DI spread |
-| `InpConfidence` | 0.75 | Min confidence (0–1) untuk show arrow. Re-swept 2026-12-29: 0.75 → 456 tr / 97.4% WR / PF 57 / DD 0.85% |
+| `InpConfidence` | 0.80 | Min confidence (0–1) untuk show arrow. Re-swept 2026-12-30: 0.80 → 475 tr / 98.1% WR / PF 96 / DD 0.40% |
 | `InpSL_ATR` | 1.5 | SL jarak = ATR × multiplier |
 | `InpTP_RR` | 2.0 | TP = SL × RR |
 | `InpATR_per` | 14 | ATR period (SL/TP sizing) |
