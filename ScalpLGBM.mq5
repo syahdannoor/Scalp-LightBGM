@@ -5724,13 +5724,17 @@ void ComputeFeatures(const double &mo[], const double &mh[], const double &ml[],
 //+------------------------------------------------------------------+
 void FillTimeFeatures(const int shift, double &f[])
 {
-   MqlDateTime dt;
-   TimeToStruct(iTime(_Symbol, _Period, shift), dt);
-   int hour = dt.hour;
-   f[33] = MathSin(2.0*M_PI*hour/24.0);
-   f[34] = MathCos(2.0*M_PI*hour/24.0);
-   f[35] = (hour >= 13 && hour < 18) ? 1.0 : 0.0;
-   f[36] = (hour >= 0 && hour < 7) ? 1.0 : 0.0;
+   // iTime/TimeCurrent() are broker-LOCAL (HFM: UTC+2 winter / UTC+3 DST).
+   // Python training uses WIB (UTC+7) hours — convert broker-local -> WIB
+   // before filling, else London/NY + Asia session features are off 4-5h.
+   datetime t_utc = iTime(_Symbol, PERIOD_CURRENT, shift) - (TimeCurrent() - TimeGMT());
+   MqlDateTime utc;
+   TimeToStruct(t_utc, utc);
+   int hour_wib = (utc.hour + 7) % 24;
+   f[33] = MathSin(2.0*M_PI*hour_wib/24.0);
+   f[34] = MathCos(2.0*M_PI*hour_wib/24.0);
+   f[35] = (hour_wib >= 13 && hour_wib < 18) ? 1.0 : 0.0;  // London/NY overlap WIB
+   f[36] = (hour_wib >= 0 && hour_wib < 7) ? 1.0 : 0.0;    // Asia session WIB
 }
 
 //+------------------------------------------------------------------
