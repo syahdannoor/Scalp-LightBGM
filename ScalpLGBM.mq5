@@ -29,7 +29,7 @@
 //+------------------------------------------------------------------+
 input int    InpLookback    = 400;   // PERIOD_M15 bars to copy for feature computation (warmup for EMA/Supertrend)
 input int    InpH1_lookback = 600;   // H1 bars to copy for H1 context features (warmup for EMA/RMA50)
-input double InpConfidence  = 0.8;  // Min confidence (0-1) to show arrow; below = WAIT (re-swept 2026-12-30, 274-tree 43-feat model)
+input double InpConfidence  = 0.8;  // Min confidence (0-1) to show arrow; below = WAIT (re-swept 2026-12-31, 292-tree 43-feat model)
 input double InpSL_ATR      = 1.5;   // Stop-loss distance = ATR * this multiplier
 input double InpTP_RR       = 2.0;   // Take-profit distance = SL distance * this RR
 input int    InpATR_per     = 14;    // ATR period (used for SL/TP sizing)
