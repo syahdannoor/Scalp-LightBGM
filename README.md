@@ -177,6 +177,17 @@ Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 > 0.80 chosen: ~2.8 tr/day, 97.8% WR, PF 71.9, DD 0.28%. 0.90 over-cherry-picks (1.5/day).
 > Re-sweep after every retrain — model calibration shifts.
 
+### Timezone fix (2027-01-01)
+
+Fitur 33–36 (`hour_sin`, `hour_cos`, `london_ny`, `asia_session`) dihitung dari **WIB hour (UTC+7)** saat Python training. Sebelumnya `FillTimeFeatures` MQL5 pakai `iTime(...).hour` = jam broker-LOCAL (HFM: UTC+2 winter / UTC+3 DST) — off 4–5 jam vs training, bikin arah sinyal live terbalik (SELL pas uptrend, BUY pas downtrend).
+
+Fix: konversi broker-local → UTC → WIB sebelum isi 4 fitur itu:
+```mql5
+datetime t_utc = iTime(_Symbol, PERIOD_CURRENT, shift) - (TimeCurrent() - TimeGMT());
+int hour_wib = (utc.hour + 7) % 24;
+```
+Jangan pernah pakai `iTime(...).hour` langsung untuk fitur model — selalu konversi dulu ke WIB.
+
 ## Input Parameters
 
 | Parameter | Default | Keterangan |
