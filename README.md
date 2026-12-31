@@ -151,30 +151,30 @@ python gen_mql5.py             # regenerate ScalpLGBM.mq5 dari model
 
 Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 
-### Model Stats (43-feat ADX, 2026-12-31 retrain)
+### Model Stats (43-feat ADX, 2026-12-31 retrain, 292 trees)
 
 | Item | Nilai |
 |------|-------|
-| Trees | 274 |
+| Trees | 292 |
 | Fitur | 43 |
-| F1 | 0.781 |
+| F1 | 0.794 |
 | Train window | 180 hari |
-| Sweet spot | conf 0.80 → 484 tr / 94.0% WR / PF 119 / MaxDD 0.28% |
+| Sweet spot | conf 0.80 → 501 tr / 97.8% WR / PF 71.9 / MaxDD 0.28% |
 
-### Confidence Sweep (180 hari, 2729 sampel valid)
+### Confidence Sweep (180 hari, 11717 bars M15, 292-tree model)
 
 | conf | trades | WR% | PF | MaxDD% |
 |------|--------|-----|------|--------|
-| 0.50 | 956 | 88.2 | 9.33 | 1.26 |
-| 0.55 | 885 | 90.4 | 17.0 | 1.31 |
-| 0.60 | 800 | 92.4 | 21.5 | 1.35 |
-| 0.65 | 730 | 94.1 | 26.4 | 1.39 |
-| 0.70 | 652 | 95.4 | 31.98 | 1.40 |
-| 0.75 | 579 | 96.9 | 39.69 | 1.42 |
-| **0.80** | **484** | **98.0** | **119.37** | **0.28** ← default |
-| 0.90 | 250 | 99.2 | 290.11 | 0.37 (cherry-pick, <400 tr) |
+| 0.50 | 957 | 87.5 | 15.53 | 2.63 |
+| 0.55 | 887 | 89.7 | 18.53 | 1.60 |
+| 0.60 | 824 | 91.7 | 23.50 | 1.51 |
+| 0.65 | 753 | 94.0 | 26.62 | 1.54 |
+| 0.70 | 671 | 95.2 | 30.06 | 1.56 |
+| 0.75 | 588 | 96.3 | 37.80 | 0.58 |
+| **0.80** | **501** | **97.8** | **71.87** | **0.28** ← default |
+| 0.90 | 273 | 99.6 | 314.72 | 0.36 (cherry-pick, <400 tr) |
 
-> 0.80 chosen: ~2.7 tr/day, 98% WR, PF 119, DD 0.28%. 0.90 over-cherry-picks (1.4/day).
+> 0.80 chosen: ~2.8 tr/day, 97.8% WR, PF 71.9, DD 0.28%. 0.90 over-cherry-picks (1.5/day).
 > Re-sweep after every retrain — model calibration shifts.
 
 ## Input Parameters
@@ -184,7 +184,7 @@ Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 | `InpLookback` | 400 | Bar M15 untuk warmup fitur |
 | `InpH1_lookback` | 600 | Bar H1 untuk context fitur |
 | `InpADX_per` | 14 | Periode ADX(14) Wilder — kekuatan tren + DI spread |
-| `InpConfidence` | 0.8 | Min confidence (0–1) untuk show arrow. Re-swept 2026-12-31: 0.8 → 484 tr / 94.0% WR / PF 119 / DD 0.28% |
+| `InpConfidence` | 0.8 | Min confidence (0–1) untuk show arrow. Re-swept 2026-12-31 (292-tree model): 0.8 → 501 tr / 97.8% WR / PF 71.9 / DD 0.28% |
 | `InpSL_ATR` | 1.5 | SL jarak = ATR × multiplier |
 | `InpTP_RR` | 2.0 | TP = SL × RR |
 | `InpATR_per` | 14 | ATR period (SL/TP sizing) |
