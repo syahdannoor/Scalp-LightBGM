@@ -11,7 +11,7 @@ Model dilatih di Python (`scalp_lgbm.py --train`), lalu otomatis di-regenerasi k
 - **Signal BUY / SELL** — arrow (warna biru = BUY, merah = SELL) digambar di bar terakhir hanya jika confidence ≥ threshold.
 - **SL / TP otomatis berbasis ATR** — SL = `ATR × InpSL_ATR`, TP = `SL × InpTP_RR`.
 - **Dashboard panel** — key-value panel (11 baris) di pojok chart menampilkan: Model + versi, Filter gate %, Signal (Buy/Sell/Wait_Buy/Wait_Sell), Entry, TP, SL, Confidence, SuperTrend (UP/DOWN @ harga), Posisi Aktif + Lot + net break-even price (total P&L = 0 saat semua posisi symbol ini ditutup bersama).
-- **Confidence gating** — `InpConfidence` default 0.70. Jika confidence di bawah itu, signal jadi `Wait_Buy` / `Wait_Sell` (tidak ada arrow).
+- **Confidence gating** — `InpConfidence` default 0.8. Jika confidence di bawah itu, signal jadi `Wait_Buy` / `Wait_Sell` (tidak ada arrow).
 - **Full user input** — semua parameter (lookback, confidence, SL/TP ATR, periode RSI/BB/KC/Supertrend, posisi panel, warna) bisa diubah via indicator properties.
 
 ## Cara Kerja
@@ -59,7 +59,7 @@ flowchart TD
 **Catatan alur:**
 - `m15_idx = n15−1`, `hidx = nh1−1` → fitur selalu dihitung pada **bar forming** (M15 terakhir, H1 yang open-time-nya align).
 - `raw` = penjumlahan leaf value dari 274 tree; `Sigmoid` → probabilitas, `max(P,1−P)` → confidence.
-- Arrow hanya digambar saat `conf ≥ InpConfidence` (default 0.80); di bawah itu status `Wait_*`, tidak ada panah.
+- Arrow hanya digambar saat `conf ≥ InpConfidence` (default 0.8); di bawah itu status `Wait_*`, tidak ada panah.
 - ADX(14) dihitung via Wilder RMA single-pass (O(n)), `adx_14` (f[25]) + `di_spread` (f[26]) — PDI − MDI, semakin besar = satu arah DOM lebih dominan.
 - Net BEP menghitung break-even gabungan semua posisi open symbol ini (hedge-aware); kalau net delta ≈ 0 (hedge penuh) P&L konstan → `n/a`.
 
@@ -113,7 +113,7 @@ P(BUY) = Sigmoid(raw)
 confidence = max(P(BUY), 1 − P(BUY))
 ```
 
-- Jika `confidence ≥ InpConfidence` (default 0.80) → signal aktif (BUY/SELL) + arrow + SL/TP.
+- Jika `confidence ≥ InpConfidence` (default 0.8) → signal aktif (BUY/SELL) + arrow + SL/TP.
 - Jika `confidence < InpConfidence` → `Wait_Buy` / `Wait_Sell` (direction known tapi belum confident).
 
 ### Tree data
@@ -140,7 +140,7 @@ ScalpLightBGM/
 2. Copy `ScalpLGBM.mq5` ke `MQL5/Indicators/`.
 3. Buka MetaEditor → refresh → compile `ScalpLGBM.mq5` (atau biarkan MT5 auto-compile).
 4. Drag indicator ke chart XAUUSD (M15 atau H1).
-5. Set input sesuai kebutuhan (default sudah reasonable: confidence 0.80, SL 1.5×ATR, TP 2.0×SL, ATR 14).
+5. Set input sesuai kebutuhan (default sudah reasonable: confidence 0.8, SL 1.5×ATR, TP 2.0×SL, ATR 14).
 
 ## Retrain Model
 
@@ -151,7 +151,7 @@ python gen_mql5.py             # regenerate ScalpLGBM.mq5 dari model
 
 Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 
-### Model Stats (43-feat ADX, 2026-12-30)
+### Model Stats (43-feat ADX, 2026-12-31 retrain)
 
 | Item | Nilai |
 |------|-------|
@@ -159,23 +159,23 @@ Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 | Fitur | 43 |
 | F1 | 0.781 |
 | Train window | 180 hari |
-| Sweet spot | conf 0.80 → 475 tr / 98.1% WR / PF 96 / MaxDD 0.40% |
+| Sweet spot | conf 0.80 → 484 tr / 94.0% WR / PF 119 / MaxDD 0.28% |
 
 ### Confidence Sweep (180 hari, 2729 sampel valid)
 
 | conf | trades | WR% | PF | MaxDD% |
 |------|--------|-----|------|--------|
-| 0.50 | 948 | 87.7 | 15.0 | 1.26 |
-| 0.55 | 873 | 89.3 | 16.5 | 1.31 |
-| 0.60 | 803 | 91.5 | 22.0 | 1.35 |
-| 0.65 | 719 | 93.3 | 25.9 | 1.39 |
-| 0.70 | 654 | 94.6 | 31.8 | 1.40 |
-| 0.75 | 564 | 96.3 | 41.5 | 1.42 |
-| **0.80** | **475** | **98.1** | **96.1** | **0.40** ← default |
-| 0.90 | 246 | 99.6 | 288.3 | 0.37 (cherry-pick, <400 tr) |
+| 0.50 | 956 | 88.2 | 9.33 | 1.26 |
+| 0.55 | 885 | 90.4 | 17.0 | 1.31 |
+| 0.60 | 800 | 92.4 | 21.5 | 1.35 |
+| 0.65 | 730 | 94.1 | 26.4 | 1.39 |
+| 0.70 | 652 | 95.4 | 31.98 | 1.40 |
+| 0.75 | 579 | 96.9 | 39.69 | 1.42 |
+| **0.80** | **484** | **98.0** | **119.37** | **0.28** ← default |
+| 0.90 | 250 | 99.2 | 290.11 | 0.37 (cherry-pick, <400 tr) |
 
-> 0.80 chosen: 2.6 tr/day, 98% WR, PF 96, DD 0.40%. 0.90 over-cherry-picks (1.4/day).
-> Re-sweep after every retrain — ADX shifts calibration.
+> 0.80 chosen: ~2.7 tr/day, 98% WR, PF 119, DD 0.28%. 0.90 over-cherry-picks (1.4/day).
+> Re-sweep after every retrain — model calibration shifts.
 
 ## Input Parameters
 
@@ -184,7 +184,7 @@ Setelah retrain, ganti file `.mq5` di `MQL5/Indicators/` dan compile ulang.
 | `InpLookback` | 400 | Bar M15 untuk warmup fitur |
 | `InpH1_lookback` | 600 | Bar H1 untuk context fitur |
 | `InpADX_per` | 14 | Periode ADX(14) Wilder — kekuatan tren + DI spread |
-| `InpConfidence` | 0.80 | Min confidence (0–1) untuk show arrow. Re-swept 2026-12-30: 0.80 → 475 tr / 98.1% WR / PF 96 / DD 0.40% |
+| `InpConfidence` | 0.8 | Min confidence (0–1) untuk show arrow. Re-swept 2026-12-31: 0.8 → 484 tr / 94.0% WR / PF 119 / DD 0.28% |
 | `InpSL_ATR` | 1.5 | SL jarak = ATR × multiplier |
 | `InpTP_RR` | 2.0 | TP = SL × RR |
 | `InpATR_per` | 14 | ATR period (SL/TP sizing) |
