@@ -218,6 +218,37 @@ Jangan pernah pakai `iTime(...).hour` langsung untuk fitur model — selalu konv
 | `InpPanelDn` | Tomato | Warna sell / negatif |
 | `InpPanelFlat` | Gray | Warna netral / no-trade |
 
+## Daftar Perintah
+
+| Perintah | Keterangan |
+|----------|------------|
+| `python scalp_lgbm.py --train` | Retrain model LightGBM + auto-generate MQL5 |
+| `python gen_mql5.py` | Regenerasi `ScalpLGBM.mq5` dari model JSON |
+| `python noru_trade.py --news-tools` | **6-tool macro fundamental context** (Cleveland Fed, Atlanta Fed, FRED, NY Fed, TIC, St. Louis Fed) — bias Bullish/Bearish/Neutral untuk XAUUSD |
+
+### `noru_trade.py --news-tools` detail
+
+```
+═══════════════════════════════════════
+  NORU NEWS TOOLS — US Macro Context
+═══════════════════════════════════════
+  1. Cleveland Fed Inflation Nowcasting  → MoM/YoY delta → bias
+  2. Atlanta Fed GDPNow                  → GDP % SAAR → bias
+  3. FRED DGS10/DGS30/DGS5 + CPIAUCSL   → yield → bias
+  4. NY Fed SOFR/EFFR/TGCR/OBFR/RRP     → likuiditas USD → bias
+  5. Treasury TIC (mfhhis01.csv)        → foreign holdings → konteks
+  6. St. Louis Fed On The Economy RSS   → narasi kualitatif
+═══════════════════════════════════════
+  Aggregate Bias: BULLISH / BEARISH / NEUTRAL
+  + Risk reminder (2%, SL wajib)
+═══════════════════════════════════════
+```
+
+**Catatan:**
+- FRED dapat terblokir (urllib) — fallback manual link disediakan di output.
+- St. Louis Fed RSS — jika tidak ada artikel, tampilkan manual URL.
+- Semua sumber dijalankan paralel (ThreadPoolExecutor, timeout 25s/sumber).
+
 ## Lisensi
 
 MIT — lihat `LICENSE` (opsional).
