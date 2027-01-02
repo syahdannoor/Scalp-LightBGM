@@ -147,17 +147,47 @@ def atlanta_gdpnow() -> dict:
 
 # ─── 3. FRED Treasury Yields + CPI ────────────────────────────────────────
 
+def _fred_api_key() -> str | None:
+    """FRED API key from config.py (FRED_API_KEY)."""
+    try:
+        from config import FRED_API_KEY
+        return FRED_API_KEY
+    except Exception:
+        return None
+
+
 def _scrape_fred_series(series_id: str) -> dict | None:
-    """Scrape FRED series page for latest value + 5 most recent (no API key needed)."""
+    """Fetch FRED series via API (preferred) or HTML scrape (fallback)."""
+    # Preferred: FRED API v2 (structured, no HTML parsing)
+    key = _fred_api_key()
+    if key:
+        url = (
+            f"https://api.stlouisfed.org/fred/series/observations"
+            f"?series_id={series_id}&api_key={key}"
+            f"&sort_order=desc&limit=5&file_type=json"
+        )
+        data = _get(url)
+        if data:
+            try:
+                obs = json.loads(data).get("observations", [])
+                obs = [o for o in obs if o.get("value") != "."]
+                if obs:
+                    return {
+                        "latest_date": obs[0]["date"],
+                        "latest": float(obs[0]["value"]),
+                        "recent": [(o["date"], float(o["value"])) for o in obs[:5]],
+                    }
+            except (json.JSONDecodeError, ValueError, KeyError):
+                pass
+
+    # Fallback: HTML scrape (no API key needed, but may be blocked)
     url = f"https://fred.stlouisfed.org/series/{series_id}"
     html = _get(url)
     if not html:
         return None
-    # Pattern: | 2026-12-30: | 5.06 | or "2026-12-30: 5.06"
     rows = re.findall(r"(\d{4}-\d{2}-\d{2})[:\s]+\|?\s*([0-9.]+)\s*\|", html)
     if not rows:
         rows = re.findall(r"(\d{4}-\d{2}-\d{2})[:\s]+([0-9.]+)", html)
-    # Deduplicate, keep first 5 (most recent)
     seen, unique = set(), []
     for d, v in rows:
         if d not in seen:
